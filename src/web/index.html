@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Omama · Chat</title>
+    <!-- Tailwind for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+  </head>
+  <body class="min-h-screen bg-slate-100 text-slate-900 antialiased">
+    <div class="mx-auto flex min-h-screen flex-col gap-4 p-4">
+      <header
+        class="flex items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3 shadow-sm ring-1 ring-slate-200"
+      >
+        <h1 class="text-2xl font-semibold text-slate-900">Omama</h1>
+        <button
+          onclick="clearChat()"
+          class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-800 transition hover:border-slate-300 hover:bg-slate-50 focus:outline-none"
+        >
+          Clear Chat
+        </button>
+      </header>
+
+      <main class="grid h-[calc(100vh-170px)] gap-4 lg:grid-cols-[3fr,1fr]">
+        <!-- Chat pane -->
+        <section
+          class="flex min-h-[60vh] flex-col overflow-hidden rounded-2xl bg-white shadow-lg ring-1 ring-slate-200"
+        >
+          <div
+            id="chatContainer"
+            class="flex-1 space-y-4 overflow-y-auto px-5 py-4"
+          >
+            <div class="flex flex-col gap-1">
+              <div
+                class="text-[11px] font-semibold uppercase tracking-wide text-emerald-700"
+              >
+                Assistant
+              </div>
+              <div
+                class="max-w-3xl rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm leading-relaxed text-slate-900"
+              >
+                Hi! Ask me anything. Replies will show with markdown formatting.
+              </div>
+            </div>
+          </div>
+
+          <div class="border-t border-slate-200 bg-slate-50 px-4 py-3">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <textarea
+                id="messageInput"
+                class="w-full resize-none rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 placeholder:text-slate-500 shadow-inner shadow-slate-200 focus:border-emerald-400 focus:outline-none"
+                placeholder="Write your message..."
+                rows="2"
+                onkeydown="handleKeyPress(event)"
+              ></textarea>
+              <button
+                id="sendBtn"
+                class="inline-flex items-center justify-center rounded-xl bg-emerald-500 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-emerald-300/60 transition hover:translate-y-[-1px] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                onclick="sendMessage()"
+              >
+                Send
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Settings -->
+        <aside
+          class="flex min-h-[60vh] flex-col gap-4 rounded-2xl bg-white p-5 shadow-lg ring-1 ring-slate-200"
+        >
+          <div>
+            <p
+              class="text-xs font-semibold uppercase tracking-[0.25em] text-slate-600"
+            >
+              Model
+            </p>
+            <select
+              id="modelSelect"
+              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-400 focus:outline-none"
+            >
+              <option value="">Loading...</option>
+            </select>
+          </div>
+
+          <div class="flex flex-col gap-2">
+            <p
+              class="text-xs font-semibold uppercase tracking-[0.25em] text-slate-600"
+            >
+              System Role
+            </p>
+            <textarea
+              id="systemRole"
+              class="min-h-[180px] w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+              placeholder="Optional: guide the assistant's behavior..."
+            ></textarea>
+            <p class="text-xs text-slate-500">
+              History is per browser session.
+            </p>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <script>
+      const chatContainer = document.getElementById("chatContainer");
+      const messageInput = document.getElementById("messageInput");
+      const sendBtn = document.getElementById("sendBtn");
+      const systemRoleInput = document.getElementById("systemRole");
+      const modelSelect = document.getElementById("modelSelect");
+
+      let isLoading = false; // prevent double submits
+
+      function handleKeyPress(event) {
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          sendMessage();
+        }
+      }
+
+      async function sendMessage() {
+        const message = messageInput.value.trim();
+        if (!message || isLoading) return;
+
+        addMessage("user", message); // optimistic render
+        messageInput.value = "";
+
+        isLoading = true;
+        sendBtn.disabled = true;
+        const loadingDiv = showLoading();
+
+        try {
+          const response = await fetch("/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              message,
+              system_role: systemRoleInput.value.trim() || null,
+              model: modelSelect.value,
+            }),
+          });
+
+          loadingDiv.remove();
+
+          if (!response.ok) {
+            const errorText = await response.text();
+            showError(errorText || `Server error: ${response.status}`);
+            return;
+          }
+
+          const data = await response.json();
+          // Response is already formatted by the API; show as-is
+          addMessage("assistant", data.response);
+        } catch (error) {
+          loadingDiv.remove();
+          showError(`Failed to connect: ${error.message}`);
+        } finally {
+          isLoading = false;
+          sendBtn.disabled = false;
+          messageInput.focus();
+        }
+      }
+
+      function addMessage(role, content) {
+        const wrapper = document.createElement("div");
+        wrapper.className = "flex flex-col gap-1";
+
+        const label = document.createElement("div");
+        label.className = "text-[11px] font-semibold uppercase tracking-wide";
+        label.textContent = role === "user" ? "You" : "Assistant";
+        label.classList.add(
+          role === "user" ? "text-emerald-700" : "text-slate-500",
+        );
+
+        const bubble = document.createElement("div");
+        bubble.className =
+          "max-w-3xl rounded-2xl px-4 py-3 text-sm leading-relaxed border";
+
+        if (role === "user") {
+          wrapper.classList.add("items-end");
+          bubble.classList.add(
+            "bg-emerald-500",
+            "text-white",
+            "border-emerald-500",
+            "shadow-md",
+            "shadow-emerald-200/70",
+          );
+          bubble.innerHTML = content;
+        } else {
+          wrapper.classList.add("items-start");
+          bubble.classList.add(
+            "bg-slate-50",
+            "text-slate-900",
+            "border-slate-200",
+            "shadow-sm",
+          );
+          bubble.innerHTML = content;
+        }
+
+        wrapper.appendChild(label);
+        wrapper.appendChild(bubble);
+        chatContainer.appendChild(wrapper);
+        chatContainer.scrollTop = chatContainer.scrollHeight;
+      }
+
+      function showLoading() {
+        const wrapper = document.createElement("div");
+        wrapper.className = "flex items-center gap-2 text-sm text-slate-400";
+        wrapper.innerHTML = `
+                <span class="h-2 w-2 animate-ping rounded-full bg-emerald-400"></span>
+                <span class="h-2 w-2 animate-ping rounded-full bg-emerald-400 delay-150"></span>
+                <span class="h-2 w-2 animate-ping rounded-full bg-emerald-400 delay-300"></span>
+                <span>Thinking...</span>
+            `;
+        chatContainer.appendChild(wrapper);
+        chatContainer.scrollTop = chatContainer.scrollHeight;
+        return wrapper;
+      }
+
+      function showError(message) {
+        const wrapper = document.createElement("div");
+        wrapper.className =
+          "rounded-xl border border-amber-400/60 bg-amber-500/10 px-4 py-3 text-sm text-amber-100";
+        wrapper.textContent = message;
+        chatContainer.appendChild(wrapper);
+        chatContainer.scrollTop = chatContainer.scrollHeight;
+      }
+
+      async function clearChat() {
+        if (!confirm("Clear your session history?")) return;
+        try {
+          await fetch("/api/clear", { method: "POST" });
+          chatContainer.innerHTML = "";
+          addMessage("assistant", "History cleared. Start a new chat.");
+        } catch (error) {
+          showError(`Failed to clear chat: ${error.message}`);
+        }
+      }
+
+      async function loadModels() {
+        try {
+          const response = await fetch("/api/models");
+          if (!response.ok) {
+            throw new Error(`Failed to fetch models: ${response.status}`);
+          }
+
+          const data = await response.json();
+          modelSelect.innerHTML = "";
+
+          const models =
+            data.models && data.models.length
+              ? data.models
+              : ["granite4:latest"];
+          models.forEach((modelName, index) => {
+            const option = document.createElement("option");
+            option.value = modelName;
+            option.textContent = modelName;
+            if (index === 0) option.selected = true;
+            modelSelect.appendChild(option);
+          });
+        } catch (error) {
+          console.error("Failed to load models:", error);
+          modelSelect.innerHTML =
+            '<option value="granite4:latest">granite4:latest (fallback)</option>';
+        }
+      }
+
+      // Auto-resize inputs
+      messageInput.addEventListener("input", function () {
+        this.style.height = "auto";
+        this.style.height = Math.min(this.scrollHeight, 220) + "px";
+      });
+
+      systemRoleInput.addEventListener("input", function () {
+        this.style.height = "auto";
+        this.style.height = Math.min(this.scrollHeight, 320) + "px";
+      });
+
+      window.addEventListener("load", () => {
+        loadModels();
+        messageInput.focus();
+      });
+    </script>
+  </body>
+</html>
